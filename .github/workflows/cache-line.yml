@@ -1,0 +1,76 @@
+name: cache-line
+
+# runs when the benchmark code changes, or by hand. README edits don't trigger it.
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'CacheLine/**.cs'
+      - 'CacheLine/**.csproj'
+      - '.github/workflows/cache-line.yml'
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: BDN filter
+        default: '*'
+
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+        working-directory: CacheLine
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # hosted runners don't always get the same CPU, so write down which one this was
+      - name: Machine
+        run: |
+          {
+            echo "## ${{ matrix.os }}"
+            echo '```'
+            if command -v lscpu > /dev/null; then
+              lscpu | grep -E 'Model name|^CPU\(s\)|cache|Architecture'
+            else
+              powershell -NoProfile -Command "Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors,L2CacheSize,L3CacheSize"
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build
+        run: dotnet build -c Release
+
+      # 10K is the size where 'before any GC' differs between machines
+      - name: Layout
+        run: |
+          mkdir -p layout
+          for n in 10000 100000 1000000; do
+            dotnet run -c Release --no-build -- --layout $n | tee layout/layout-$n.txt
+          done
+          { echo '```'; cat layout/*.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Benchmarks
+        run: dotnet run -c Release --no-build -- --filter '${{ inputs.filter || '*' }}'
+
+      - name: Summary
+        if: always()
+        run: cat BenchmarkDotNet.Artifacts/results/*-report-github.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ matrix.os }}
+          path: |
+            CacheLine/BenchmarkDotNet.Artifacts/results
+            CacheLine/layout
