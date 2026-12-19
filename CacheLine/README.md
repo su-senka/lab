@@ -93,15 +93,16 @@ So the author has a point there: freshly allocated objects mixed with garbage ar
 
 ## Results
 
-Five machines: my laptop and the GitHub Actions runners. Raw output for each is in [`results/`](results). The runners are shared VMs, so only the ratios mean something, not the absolute times. StdDev is under 6% of the mean on every row except EPYC 9V74 at 1M (9.5%).
+My laptop plus two runs on the GitHub Actions runners (the second one is from the [`lab` workflow run](https://github.com/su-senka/lab/actions/runs/50488733336)). Raw output for each is in [`results/`](results). The runners are shared VMs, so only the ratios mean something, not the absolute times. StdDev is under 7% of the mean on every row except EPYC 9V74 at 1M (9.5%) and EPYC 7763 Linux at 100K in run 2 (11%, see below).
 
 | Machine | Where |
 |---|---|
 | Apple M4, macOS, .NET 10.0.15 Arm64 | MacBook Air, local |
-| AMD EPYC 7763, Linux x64, .NET 10.0.16 | `ubuntu-latest` runner |
-| AMD EPYC 9V74, Windows x64, .NET 10.0.16 | `windows-latest` runner |
-| Neoverse-N2, Linux Arm64, .NET 10.0.16 | `ubuntu-24.04-arm` runner |
-| Intel Xeon 8573C, Windows x64, .NET 10.0.16 | `windows-latest`, first run (before `ClassChurned` got its GC and `ClassSpread` existed, so only the other four count) |
+| AMD EPYC 7763, Linux x64, .NET 10.0.16 | `ubuntu-latest` runner, both runs |
+| AMD EPYC 9V74, Windows x64, .NET 10.0.16 | `windows-latest` runner, run 1 |
+| AMD EPYC 7763, Windows x64, .NET 10.0.16 | `windows-latest` runner, run 2 |
+| Neoverse-N2, Linux Arm64, .NET 10.0.16 | `ubuntu-24.04-arm` runner, both runs |
+| Intel Xeon 8573C, Windows x64, .NET 10.0.16 | `windows-latest`, very first run (before `ClassChurned` got its GC and `ClassSpread` existed, so only the other four count) |
 
 ### Ratios at 1M / 10M customers
 
@@ -109,20 +110,25 @@ That's 56 MB / 560 MB of class data, so out of cache on all of them.
 
 | | bytes<br>Padded / Struct | pointer hop<br>InOrder / Padded | churn<br>Churned / InOrder | spread<br>Spread / InOrder | scatter<br>Shuffled / InOrder | class / struct<br>article's setup |
 |---|---|---|---|---|---|---|
-| Apple M4         | 1.86 / 1.71 | 0.98 / 0.96 | 1.00 / 1.00 | 4.17 / 4.14 | 3.28 / 4.49 | 1.83 / 1.64 |
-| EPYC 7763        | 1.87 / 1.59 | 0.93 / 0.90 | 0.99 / 1.00 | 2.38 / 2.53 | 2.45 / 3.12 | 1.74 / 1.43 |
-| EPYC 9V74        | 1.89 / 1.80 | 1.31 / 1.09 | 0.99 / 0.99 | 4.01 / 4.15 | 3.46 / 4.63 | 2.48 / 1.95 |
-| Neoverse-N2      | 2.35 / 1.78 | 0.94 / 0.95 | 0.94 / 1.03 | 5.12 / 3.14 | 4.12 / 3.33 | 2.21 / 1.69 |
-| Xeon 8573C       | 2.01 / 1.45 | 1.05 / 1.00 | - | - | 2.88 / 3.24 | 2.11 / 1.46 |
+| Apple M4                 | 1.86 / 1.71 | 0.98 / 0.96 | 1.00 / 1.00 | 4.17 / 4.14 | 3.28 / 4.49 | 1.83 / 1.64 |
+| EPYC 7763 Linux          | 1.87 / 1.59 | 0.93 / 0.90 | 0.99 / 1.00 | 2.38 / 2.53 | 2.45 / 3.12 | 1.74 / 1.43 |
+| EPYC 7763 Linux, run 2   | 2.06 / 1.70 | 0.90 / 0.88 | 1.01 / 1.01 | 2.26 / 2.55 | 2.51 / 3.20 | 1.85 / 1.50 |
+| EPYC 7763 Windows        | 1.63 / 1.64 | 0.99 / 0.92 | 0.98 / 1.01 | 2.47 / 2.59 | 2.51 / 3.08 | 1.61 / 1.51 |
+| EPYC 9V74 Windows        | 1.89 / 1.80 | 1.31 / 1.09 | 0.99 / 0.99 | 4.01 / 4.15 | 3.46 / 4.63 | 2.48 / 1.95 |
+| Neoverse-N2              | 2.35 / 1.78 | 0.94 / 0.95 | 0.94 / 1.03 | 5.12 / 3.14 | 4.12 / 3.33 | 2.21 / 1.69 |
+| Neoverse-N2, run 2       | 1.95 / 1.84 | 0.97 / 0.95 | 0.93 / 0.99 | 3.34 / 3.34 | 2.57 / 3.55 | 1.90 / 1.74 |
+| Xeon 8573C               | 2.01 / 1.45 | 1.05 / 1.00 | - | - | 2.88 / 3.24 | 2.11 / 1.46 |
 
 The full tables with all four sizes are in each `report.md`. At 10K and 100K everything is closer together, since the data mostly fits in cache.
 
 ### What I read from it
 
-- **In the article's setup the gap is the tax, and the tax is mostly bytes.** class[] is 1.4-2.5x slower than struct[], and a struct padded to the same 56 B is just as slow. 56 / 32 = 1.75, which is about what you get.
-- **The pointer hop by itself is cheap.** Within ±10% on almost everything. The exception is the EPYC 9V74 at 1M, ~1.3x, and it showed up in both runs there, so it's real on that chip. I expected the M4 to hide the hop (it has a prefetcher that follows pointers), but the x64 machines agree with it.
-- **Churn doesn't matter once a GC has run.** The GC compacts survivors in order, the garbage disappears. Before that first GC it does matter: the arm64 runner did zero GCs while building 10K churned customers and they were 1,760 B apart (see its `layout.txt`). One odd row: EPYC 7763 at 100K shows churn at 1.30 even after the GC. I don't have an explanation for that one.
-- **Spread out costs as much as shuffled.** Customers in perfect array order but with one live object between each of them (216 B apart instead of 48) are 2.4-5.1x slower than packed. Random order is 2.5-4.6x. So it's not only about order: once each object needs its own cache line, you pay for it.
+- In the article's setup the gap is the tax, and the tax is mostly bytes. class[] is 1.4-2.5x slower than struct[], and a struct padded to the same 56 B is just as slow. 56 / 32 = 1.75, which is about what you get.
+- The pointer hop by itself is cheap, within ~10% on almost everything. The exception is the EPYC 9V74 at 1M, ~1.3x. I only got that chip once so I can't say if it's the chip or that VM. I expected the M4 to hide the hop (it has a prefetcher that follows pointers), but the x64 machines agree with it.
+- Churn doesn't matter once a GC has run. The GC compacts survivors in order and the garbage disappears. Before that first GC it does matter: the arm64 runner did zero GCs while building 10K churned customers and they were 1,760 B apart (see its `layout.txt`).
+- Spread out costs about as much as shuffled. Customers in perfect array order but with one live object between each of them (216 B apart instead of 48) are 2.3-5.1x slower than packed. Random order is 2.5-4.6x. So it's not only about order: once each object needs its own cache line, you pay for it.
+
+The first Linux run had one odd row, churn at 1.30 for 100K on the EPYC 7763. Run 2 added the 100K layout and it's packed like the others (99.9% of steps are 48 B). The per-iteration times explain it: at 100K the 7763 Linux VM flips between two speeds, ~73 µs and ~94 µs, and `ClassChurned` switches between them several times within one benchmark (`measurements.csv` in `epyc-7763-linux-run2`). In run 2 `StructPadded` landed on the slow one the whole time, which is why its hop ratio at 100K is 0.78. So that's the VM, not churn. 5.6 MB is past L2 and lives in an L3 that's shared with other tenants, I'd guess that's where it comes from but I didn't check.
 
 So, back to the question. In the article's benchmark there is no scatter, the whole gap is the cost of the class layout, and most of that is size, not the hop. But in a real app, where customers are allocated next to their strings and lists, or the list gets sorted, spread/scatter is a much bigger cost than the tax. On that part the author is right, it just isn't what that benchmark shows.
 
